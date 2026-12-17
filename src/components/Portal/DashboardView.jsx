@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../api/api';
 import { Package, Truck, CheckCircle2, Clock, DollarSign, Users, ArrowRight } from 'lucide-react';
+import PaymentBadge from '../Common/PaymentBadge';
 
 const DashboardView = ({ onNavigate }) => {
   const [stats, setStats] = useState(null);
@@ -35,14 +36,7 @@ const DashboardView = ({ onNavigate }) => {
     return <span className={`badge ${map[status] || 'badge-booked'}`}>{status.replace(/_/g, ' ')}</span>;
   };
 
-  const getPaymentBadge = (mode, status) => {
-    const isPaid = status === 'PAID';
-    return (
-      <span className={`badge ${isPaid ? 'badge-paid' : (mode === 'CREDIT' ? 'badge-credit' : 'badge-topay')}`}>
-        {mode} ({status})
-      </span>
-    );
-  };
+  const getPaymentBadge = (order) => <PaymentBadge order={order} />;
 
   if (loading) {
     return <div style={{ padding: '30px', textAlign: 'center' }}>Loading dashboard analytics...</div>;
@@ -76,7 +70,12 @@ const DashboardView = ({ onNavigate }) => {
           </div>
         </div>
 
-        <div className="stat-card">
+        <div
+          className="stat-card"
+          onClick={() => onNavigate('delivered')}
+          style={{ cursor: 'pointer' }}
+          title="Open delivered orders"
+        >
           <div className="stat-card-info">
             <h4>Delivered Today</h4>
             <div className="stat-val">{today.today_delivered || 0}</div>
@@ -133,6 +132,12 @@ const DashboardView = ({ onNavigate }) => {
         <button className="btn btn-outline" onClick={() => onNavigate('reports')}>
           📊 View Daily Reports
         </button>
+        <button className="btn btn-outline" onClick={() => onNavigate('tripsheets')}>
+          📋 Trip Sheets
+        </button>
+        <button className="btn btn-outline" onClick={() => onNavigate('delivered')}>
+          ✅ Delivered Orders
+        </button>
       </div>
 
       {/* Recent Orders Table */}
@@ -156,7 +161,7 @@ const DashboardView = ({ onNavigate }) => {
                 <th>Sender ➔ Receiver</th>
                 <th>Route</th>
                 <th>Status</th>
-                <th>Payment Mode</th>
+                <th>Payment</th>
                 <th>Freight Total</th>
               </tr>
             </thead>
@@ -175,7 +180,7 @@ const DashboardView = ({ onNavigate }) => {
                     <td><strong>{o.sender_name}</strong> ➔ <strong>{o.receiver_name}</strong></td>
                     <td>{o.from_station} ➔ {o.to_station}</td>
                     <td>{getStatusBadge(o.delivery_status)}</td>
-                    <td>{getPaymentBadge(o.payment_mode, o.payment_status)}</td>
+                    <td>{getPaymentBadge(o)}</td>
                     <td><strong>₹{Number(o.total_amount).toLocaleString()}</strong></td>
                   </tr>
                 ))

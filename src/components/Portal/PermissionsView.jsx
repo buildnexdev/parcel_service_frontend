@@ -22,7 +22,7 @@ const MODULE_DEFINITIONS = [
     id: 'reports',
     name: 'Daily & Financial Reports',
     important: true,
-    description: 'Revenue totals, station billing summaries, payment breakdown, run sheet generation, and printouts.',
+    description: 'Revenue totals, station billing summaries, payment breakdown, Pondy / Karaikal / Nagai–Thiruvarur trip sheets, and printouts.',
     icon: FileBarChart,
     color: '#059669',
     actions: ['view', 'edit'] // View and Export/Print

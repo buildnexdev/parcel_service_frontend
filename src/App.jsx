@@ -9,6 +9,8 @@ import VehiclesView from './components/Portal/VehiclesView';
 import DriversView from './components/Portal/DriversView';
 import StaffView from './components/Portal/StaffView';
 import ReportsView from './components/Portal/ReportsView';
+import TripSheetsView from './components/Portal/TripSheetsView';
+import DeliveredOrdersView from './components/Portal/DeliveredOrdersView';
 import ProfileView from './components/Portal/ProfileView';
 import DailyExpensesView from './components/Portal/DailyExpensesView';
 import AttendanceView from './components/Portal/AttendanceView';
@@ -18,6 +20,8 @@ import { ToastProvider, useToast } from './context/ToastContext';
 const VALID_PORTAL_TABS = [
   'dashboard',
   'orders',
+  'delivered',
+  'tripsheets',
   'expenses',
   'attendance',
   'vehicles',
@@ -63,6 +67,14 @@ function AppContent() {
       // Permission protection on tab switch
       if (tab === 'permissions' && user?.role !== 'admin') {
         showToast('Access restricted: Administrator privilege required for permissions.', 'error');
+        return;
+      }
+      if (tab === 'delivered' && !hasPermission('orders', 'view')) {
+        showToast('Access denied: You do not have view permissions for delivered orders.', 'error');
+        return;
+      }
+      if (tab === 'tripsheets' && !hasPermission('reports', 'view') && !hasPermission('orders', 'view')) {
+        showToast('Access denied: You do not have permission to view trip sheets.', 'error');
         return;
       }
       if (['orders', 'expenses', 'attendance', 'reports', 'vehicles', 'drivers'].includes(tab)) {
@@ -196,6 +208,14 @@ function AppContent() {
 
           {portalTab === 'orders' && (
             <OrdersView key={newOrderTrigger} defaultOpenNew={newOrderTrigger > 0} />
+          )}
+
+          {portalTab === 'delivered' && (
+            <DeliveredOrdersView />
+          )}
+
+          {portalTab === 'tripsheets' && (
+            <TripSheetsView />
           )}
 
           {portalTab === 'expenses' && (

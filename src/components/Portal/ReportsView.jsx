@@ -3,6 +3,9 @@ import { api } from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Filter, Printer, Download, RefreshCw, Calendar, DollarSign, Package, ShieldAlert } from 'lucide-react';
+import PaymentTypeSelect from '../Common/PaymentTypeSelect';
+import PaymentBadge from '../Common/PaymentBadge';
+import { paymentLabel, matchesPaymentFilter, getPaymentType } from '../../utils/payment';
 
 const ReportsView = () => {
   const { hasPermission } = useAuth();
@@ -57,7 +60,8 @@ const ReportsView = () => {
         driver_id: driverId
       });
       if (res.success) {
-        setReportData(res);
+        const orders = (res.orders || []).filter((o) => matchesPaymentFilter(o, paymentFilter));
+        setReportData({ ...res, orders });
       }
     } catch (err) {
       console.error('Failed to run report:', err);
@@ -102,7 +106,7 @@ const ReportsView = () => {
       return;
     }
 
-    const headers = ['LR Number', 'Booking Date', 'Sender', 'Receiver', 'From', 'To', 'Pieces', 'Weight_KG', 'Delivery_Status', 'Payment_Status', 'Payment_Method', 'Payment_Mode', 'Total_Amount', 'Driver'];
+    const headers = ['LR Number', 'Booking Date', 'Sender', 'Receiver', 'From', 'To', 'Pieces', 'Weight_KG', 'Delivery_Status', 'Payment', 'Total_Amount', 'Driver'];
     const rows = reportData.orders.map(o => [
       o.lr_number,
       o.booking_date,
@@ -113,9 +117,7 @@ const ReportsView = () => {
       o.pieces,
       o.weight_kg,
       o.delivery_status,
-      o.payment_status,
-      o.payment_method === 'UPI' ? 'GPay' : (o.payment_method === 'BANK_TRANSFER' ? 'Bank Transfer' : (o.payment_method || 'Cash')),
-      o.payment_mode,
+      paymentLabel(o),
       o.total_amount,
       `"${(o.driver_name || '').replace(/"/g, '""')}"`
     ]);
@@ -146,8 +148,22 @@ const ReportsView = () => {
     );
   }
 
-  const s = reportData?.summary || { totalBills: 0, totalPieces: 0, totalAmount: 0, totalPaid: 0, totalToPay: 0, totalCredit: 0 };
   const orders = reportData?.orders || [];
+  const s = orders.reduce(
+    (acc, o) => {
+      const amt = parseFloat(o.total_amount) || 0;
+      acc.totalBills += 1;
+      acc.totalPieces += parseInt(o.pieces, 10) || 0;
+      acc.totalAmount += amt;
+      const type = getPaymentType(o);
+      if (type === 'PAID') acc.totalPaid += amt;
+      else if (type === 'GPAY') acc.totalGPay += amt;
+      else if (type === 'CREDIT') acc.totalCredit += amt;
+      else acc.totalToPay += amt;
+      return acc;
+    },
+    { totalBills: 0, totalPieces: 0, totalAmount: 0, totalPaid: 0, totalToPay: 0, totalCredit: 0, totalGPay: 0 }
+  );
 
   return (
     <div>
@@ -200,19 +216,12 @@ const ReportsView = () => {
           </div>
 
           <div className="form-group" style={{ marginBottom: 0 }}>
-            <label className="form-label">Payment Method</label>
-            <select
-              className="form-control"
+            <label className="form-label">Payment</label>
+            <PaymentTypeSelect
+              includeAll
               value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value)}
-            >
-              <option value="ALL">All Payments</option>
-              <option value="PAID">Paid (All)</option>
-              <option value="CASH">Cash</option>
-              <option value="GPAY">GPay</option>
-              <option value="BANK_TRANSFER">Bank Transfer</option>
-              <option value="UNPAID">Unpaid</option>
-            </select>
+              onChange={setPaymentFilter}
+            />
           </div>
 
           <div className="form-group" style={{ marginBottom: 0 }}>
@@ -318,27 +327,29 @@ const ReportsView = () => {
 
         <div className="stat-card" style={{ padding: '16px' }}>
           <div className="stat-card-info">
-            <h4>Paid Collections</h4>
+            <h4>Paid</h4>
             <div className="stat-val" style={{ fontSize: '1.45rem', color: '#16a34a' }}>₹{Number(s.totalPaid).toLocaleString()}</div>
-            {(s.totalCash > 0 || s.totalGPay > 0 || s.totalBank > 0) && (
-              <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '4px', fontWeight: 600 }}>
-                💵 Cash: ₹{s.totalCash || 0} • 📱 GPay: ₹{s.totalGPay || 0} {s.totalBank > 0 ? `• 🏦 Bank Transfer: ₹${s.totalBank}` : ''}
-              </div>
-            )}
           </div>
         </div>
 
         <div className="stat-card" style={{ padding: '16px' }}>
           <div className="stat-card-info">
-            <h4>To-Pay to Collect</h4>
+            <h4>To Pay</h4>
             <div className="stat-val" style={{ fontSize: '1.45rem', color: '#ea580c' }}>₹{Number(s.totalToPay).toLocaleString()}</div>
           </div>
         </div>
 
         <div className="stat-card" style={{ padding: '16px' }}>
           <div className="stat-card-info">
-            <h4>Credit Total</h4>
+            <h4>Credit</h4>
             <div className="stat-val" style={{ fontSize: '1.45rem', color: '#0284c7' }}>₹{Number(s.totalCredit).toLocaleString()}</div>
+          </div>
+        </div>
+
+        <div className="stat-card" style={{ padding: '16px' }}>
+          <div className="stat-card-info">
+            <h4>GPay (Online)</h4>
+            <div className="stat-val" style={{ fontSize: '1.45rem', color: '#7c3aed' }}>₹{Number(s.totalGPay).toLocaleString()}</div>
           </div>
         </div>
       </div>
@@ -359,7 +370,7 @@ const ReportsView = () => {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', fontWeight: 700, border: '1px solid #333', padding: '6px 10px', background: '#f8fafc', flexWrap: 'wrap', gap: '8px' }}>
           <span>DATE: {singleDate ? new Date(singleDate).toLocaleDateString('en-IN') : (startDate && endDate ? `${startDate} to ${endDate}` : 'All Dates')}</span>
-          <span>PAYMENT: {paymentFilter === 'BANK_TRANSFER' ? 'Bank Transfer' : (paymentFilter === 'ALL' ? 'All Payments' : paymentFilter)}</span>
+          <span>PAYMENT: {paymentFilter === 'ALL' ? 'All Payments' : paymentLabel(paymentFilter)}</span>
           <span>ROUTE: {fromStation !== 'ALL' ? fromStation : 'All'} ➔ {toStation !== 'ALL' ? toStation : 'All'}</span>
           <span>TOTAL ORDERS: {orders.length}</span>
           <span>TOTAL FREIGHT: ₹{Number(s.totalAmount).toLocaleString()}</span>
@@ -412,11 +423,7 @@ const ReportsView = () => {
                       </span>
                     </td>
                     <td>
-                      <span className={`badge ${o.payment_status === 'PAID' ? 'badge-paid' : (o.payment_mode === 'CREDIT' ? 'badge-credit' : 'badge-topay')}`}>
-                        {o.payment_status === 'PAID'
-                          ? `${o.payment_method === 'UPI' ? 'GPay' : (o.payment_method === 'BANK_TRANSFER' ? 'Bank Transfer' : (o.payment_method || 'Cash'))} • PAID`
-                          : `${o.payment_mode || 'TO PAY'} • UNPAID`}
-                      </span>
+                      <PaymentBadge order={o} />
                     </td>
                     <td style={{ textAlign: 'right' }}><strong>₹{Number(o.total_amount).toLocaleString()}</strong></td>
                   </tr>

@@ -3,6 +3,12 @@ import { api } from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import SuccessModal from '../Common/SuccessModal';
+import PaymentBadge from '../Common/PaymentBadge';
+import PaymentTypeSelect from '../Common/PaymentTypeSelect';
+import PaymentTypeCards from '../Common/PaymentTypeCards';
+import { getPaymentType, paymentTypeToFields, paymentLabel } from '../../utils/payment';
+import { TRIP_ROUTES, suggestTripRoute, tripRouteLabel } from '../../utils/tripRoutes';
+import { assignOrderToTripSheet, hydrateOrdersWithSheets } from '../../utils/tripSheetService';
 import { 
   Package, Search, Plus, CreditCard, Eye, Printer, 
   CheckCircle2, Clock, Truck, X, PlusCircle, AlertCircle, Phone, Edit, Trash2,
@@ -84,7 +90,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
   const [statusChangeDialog, setStatusChangeDialog] = useState(null);
   const [statusNote, setStatusNote] = useState('');
   const [markPaymentPaid, setMarkPaymentPaid] = useState(true);
-  const [deliveryPaymentChoice, setDeliveryPaymentChoice] = useState('CASH'); // 'CASH', 'GPAY', 'UNPAID'
+  const [deliveryPaymentChoice, setDeliveryPaymentChoice] = useState('PAID');
   const [statusUpdating, setStatusUpdating] = useState(false);
 
   // Custom checkpoint inline state inside tracking drawer
@@ -116,6 +122,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
     driver_id: '',
     vehicle_id: '',
     vehicle_no: '',
+    trip_route_type: 'pondy',
     remarks: ''
   });
 
@@ -128,6 +135,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
     remarks: ''
   });
   const [showAdvancedPayment, setShowAdvancedPayment] = useState(false);
+  const [mappingTripId, setMappingTripId] = useState(null);
 
   // Edit Order Modal State
   const [isEditOrderOpen, setIsEditOrderOpen] = useState(false);
@@ -158,6 +166,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
     driver_id: '',
     vehicle_id: '',
     vehicle_no: '',
+    trip_route_type: '',
     remarks: ''
   });
 
@@ -246,7 +255,8 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       ...prev,
       from_station: newStation,
       booking_date: newDate,
-      lr_number: nextLr || prev.lr_number
+      lr_number: nextLr || prev.lr_number,
+      trip_route_type: suggestTripRoute(newStation, prev.to_station)
     }));
   };
 
@@ -774,16 +784,40 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       const res = await api.getOrders({
         search,
         delivery_status: statusFilter,
-        payment_status: paymentFilter,
+        exclude_delivered: statusFilter === 'ALL' ? 'true' : undefined,
         limit: 150
       });
       if (res.success && res.orders) {
-        setOrders(res.orders);
+        let next = statusFilter === 'ALL'
+          ? res.orders.filter((o) => o.delivery_status !== 'DELIVERED')
+          : res.orders;
+        if (paymentFilter !== 'ALL') {
+          next = next.filter((o) => getPaymentType(o) === paymentFilter);
+        }
+        setOrders(hydrateOrdersWithSheets(next));
       }
     } catch (err) {
       console.error('Failed to load orders:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleMapTripSheet = async (order, route) => {
+    setMappingTripId(order.id);
+    try {
+      const date = order.booking_date ? String(order.booking_date).slice(0, 10) : new Date().toISOString().split('T')[0];
+      await assignOrderToTripSheet(order, route || null, date);
+      setOrders((prev) => prev.map((o) => (
+        o.id === order.id
+          ? { ...o, trip_route_type: route || '', trip_sheet_label: route ? tripRouteLabel(route) : '' }
+          : o
+      )));
+      showToast(route ? `Mapped to ${tripRouteLabel(route)}` : 'Removed from trip sheet', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to map trip sheet', 'error');
+    } finally {
+      setMappingTripId(null);
     }
   };
 
@@ -798,13 +832,13 @@ const OrdersView = ({ defaultOpenNew = false }) => {
   // Open In-Place Payment Modal
   const handleOpenPayment = (order) => {
     setSelectedOrder(order);
-    const isPaid = order.payment_status === 'PAID';
+    const type = getPaymentType(order);
+    const fields = paymentTypeToFields(type);
+    const isCollected = type === 'PAID' || type === 'GPAY';
     setPaymentForm({
-      payment_status: order.payment_status || (isPaid ? 'PAID' : 'UNPAID'),
-      payment_mode: order.payment_mode || (isPaid ? 'PAID' : 'TO_PAY'),
-      payment_method: order.payment_method || 'CASH',
-      amount_paid: isPaid ? order.total_amount : (order.amount_paid || 0),
-      remarks: order.remarks || (isPaid ? (order.payment_method === 'UPI' ? 'Paid via GPay (UPI)' : 'Paid in Cash') : 'Pending payment (To-Pay)')
+      ...fields,
+      amount_paid: isCollected ? order.total_amount : (order.amount_paid || 0),
+      remarks: order.remarks || paymentLabel(type)
     });
     setShowAdvancedPayment(false);
     setIsPaymentModalOpen(true);
@@ -820,19 +854,15 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       setIsPaymentModalOpen(false);
       loadOrders();
 
-      const paymentDisplay = paymentForm.payment_status === 'UNPAID'
-        ? 'UNPAID (Pending)'
-        : (paymentForm.payment_method === 'UPI' ? 'PAID via GPay (UPI)' : 'PAID in Cash');
+      const paymentDisplay = paymentLabel(getPaymentType(paymentForm));
 
       setSuccessModalData({
         title: 'Parcel Payment Updated!',
         message: `Payment update confirmed for Parcel LR #${selectedOrder.lr_number}.`,
         details: {
           'Parcel LR Number': `#${selectedOrder.lr_number}`,
-          'Payment Status': paymentDisplay,
-          'Payment Mode': paymentForm.payment_mode,
-          'Amount Paid': `₹${paymentForm.amount_paid}`,
-          'Payment Method': paymentForm.payment_method === 'UPI' ? 'GPay / UPI' : (paymentForm.payment_method || 'CASH')
+          'Payment': paymentDisplay,
+          'Amount Paid': `₹${paymentForm.amount_paid}`
         }
       });
     } catch (err) {
@@ -847,13 +877,8 @@ const OrdersView = ({ defaultOpenNew = false }) => {
     setStatusNote(`Parcel marked as ${newStatus}`);
     
     // Auto-select payment choice for delivery
-    if (order.payment_status === 'PAID') {
-      setDeliveryPaymentChoice(order.payment_method === 'UPI' ? 'GPAY' : 'CASH');
-    } else {
-      // Default to Cash collection for To-Pay consignment on delivery
-      setDeliveryPaymentChoice('CASH');
-    }
-    setMarkPaymentPaid(order.payment_mode === 'TO_PAY');
+    setDeliveryPaymentChoice(getPaymentType(order) === 'TO_PAY' ? 'PAID' : getPaymentType(order));
+    setMarkPaymentPaid(getPaymentType(order) === 'TO_PAY');
   };
 
   const handleConfirmStatusChange = async (e) => {
@@ -870,19 +895,29 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       };
 
       if (newStatus === 'DELIVERED') {
-        payload.payment_choice = deliveryPaymentChoice;
-        payload.mark_payment_paid = deliveryPaymentChoice !== 'UNPAID';
-        payload.payment_method = deliveryPaymentChoice === 'GPAY' ? 'UPI' : 'CASH';
+        payload.payment_choice = deliveryPaymentChoice === 'PAID' ? 'CASH' : (deliveryPaymentChoice === 'TO_PAY' ? 'UNPAID' : deliveryPaymentChoice);
+        payload.mark_payment_paid = deliveryPaymentChoice === 'PAID' || deliveryPaymentChoice === 'GPAY';
+        payload.payment_method = deliveryPaymentChoice === 'GPAY' ? 'UPI' : (deliveryPaymentChoice === 'CREDIT' ? 'CREDIT' : 'CASH');
       }
 
       const res = await api.updateDeliveryStatus(order.id, payload);
+      if (newStatus === 'DELIVERED') {
+        try {
+          const payFields = paymentTypeToFields(deliveryPaymentChoice);
+          await api.updatePayment(order.id, {
+            ...payFields,
+            amount_paid: deliveryPaymentChoice === 'PAID' || deliveryPaymentChoice === 'GPAY' ? order.total_amount : 0,
+            remarks: paymentLabel(deliveryPaymentChoice)
+          });
+        } catch (payErr) {
+          console.warn('Payment sync after delivery:', payErr);
+        }
+      }
       showToast(res.message || `Parcel LR #${order.lr_number} status updated to ${newStatus}!`, 'success');
       setStatusChangeDialog(null);
       loadOrders();
 
-      const deliveryPaymentLabel = deliveryPaymentChoice === 'CASH'
-        ? 'Paid in Cash (PAID)'
-        : (deliveryPaymentChoice === 'GPAY' ? 'Paid via GPay / UPI (PAID)' : 'Unpaid (Pending To-Pay)');
+      const deliveryPaymentLabel = paymentLabel(deliveryPaymentChoice);
 
       setSuccessModalData({
         title: `Parcel Status: ${newStatus}`,
@@ -987,6 +1022,9 @@ const OrdersView = ({ defaultOpenNew = false }) => {
         vehicle_no: orderForm.vehicle_no || null
       });
       const created = res.order;
+      if (created && orderForm.trip_route_type) {
+        await assignOrderToTripSheet(created, orderForm.trip_route_type, orderForm.booking_date);
+      }
       showToast(res.message || `Parcel LR #${created?.lr_number || ''} booked successfully!`, 'success');
       setIsNewOrderOpen(false);
       loadOrders();
@@ -1001,8 +1039,9 @@ const OrdersView = ({ defaultOpenNew = false }) => {
             'Sender': `${created.sender_name} (${created.sender_phone || 'N/A'})`,
             'Receiver': `${created.receiver_name} (${created.receiver_phone || 'N/A'})`,
             'Parcel Cargo': `${created.pieces} Pcs / ${created.weight_kg} Kg`,
-            'Total Freight': `₹${Number(created.total_amount).toLocaleString()} [${created.payment_mode} - ${created.payment_status}]`,
-            'Assigned Vehicle': created.vehicle_no || created.driver_vehicle || 'Unassigned'
+            'Total Freight': `₹${Number(created.total_amount).toLocaleString()} [${paymentLabel(created)}]`,
+            'Assigned Vehicle': created.vehicle_no || created.driver_vehicle || 'Unassigned',
+            'Trip Sheet': orderForm.trip_route_type ? tripRouteLabel(orderForm.trip_route_type) : 'Not mapped'
           },
           orderToPrint: created
         });
@@ -1069,6 +1108,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       driver_id: order.driver_id || '',
       vehicle_id: order.vehicle_id || '',
       vehicle_no: order.vehicle_no || order.driver_vehicle || '',
+      trip_route_type: order.trip_route_type || suggestTripRoute(order.from_station, order.to_station),
       remarks: order.remarks || ''
     });
     setIsEditOrderOpen(true);
@@ -1121,6 +1161,9 @@ const OrdersView = ({ defaultOpenNew = false }) => {
         vehicle_id: editForm.vehicle_id ? parseInt(editForm.vehicle_id, 10) : null,
         vehicle_no: editForm.vehicle_no || null
       });
+      if (editForm.trip_route_type) {
+        await assignOrderToTripSheet({ ...editForm, id: editingOrderId }, editForm.trip_route_type, editForm.booking_date);
+      }
       showToast(res.message || 'Order updated successfully!', 'success');
       setIsEditOrderOpen(false);
       setEditingOrderId(null);
@@ -1222,7 +1265,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
               <th style="padding: 8px; text-align: left;">Description of Goods</th>
               <th style="padding: 8px; text-align: center;">Pieces</th>
               <th style="padding: 8px; text-align: center;">Weight</th>
-              <th style="padding: 8px; text-align: center;">Payment Mode</th>
+              <th style="padding: 8px; text-align: center;">Payment</th>
               <th style="padding: 8px; text-align: right;">Total Freight</th>
             </tr>
           </thead>
@@ -1238,7 +1281,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                 ${boxSummary ? `<div style="font-size: 0.725rem; color: #64748b; margin-top: 2px; line-height: 1.3;">(${boxSummary})</div>` : ''}
               </td>
               <td style="padding: 10px; border-bottom: 1px solid #fca5a5; text-align: center; font-weight: bold; color: #991b1b;">
-                ${order.payment_mode} (${order.payment_status})
+                ${paymentLabel(order)}
               </td>
               <td style="padding: 10px; border-bottom: 1px solid #fca5a5; text-align: right; font-weight: bold; font-size: 1.1rem;">
                 ₹${Number(order.total_amount).toLocaleString()}
@@ -1316,10 +1359,10 @@ const OrdersView = ({ defaultOpenNew = false }) => {
           ${boxSummary ? `<div style="font-size: 9.5px; color: #222; margin-top: 2px;">Boxes: ${boxSummary}</div>` : ''}
           ${order.description ? `<div style="font-size: 10px; margin-top: 2px;">Goods: ${order.description}</div>` : ''}
           <div style="margin-top: 5px; padding-top: 4px; border-top: 1px dotted #000; display: flex; justify-content: space-between; font-size: 13px; font-weight: 900;">
-            <span>${order.payment_mode}:</span>
+            <span>${paymentLabel(order)}:</span>
             <span>₹${Number(order.total_amount).toLocaleString()}</span>
           </div>
-          <div style="font-size: 9.5px; text-align: right; color: #333;">Payment: ${order.payment_status}</div>
+          <div style="font-size: 9.5px; text-align: right; color: #333;">Payment: ${paymentLabel(order)}</div>
         </div>
 
         <div style="font-size: 10px; margin-bottom: 8px;">
@@ -1363,20 +1406,15 @@ const OrdersView = ({ defaultOpenNew = false }) => {
     );
   };
 
-  const getPaymentBadge = (mode, status) => {
-    const isPaid = status === 'PAID';
-    return (
-      <span className={`badge ${isPaid ? 'badge-paid' : (mode === 'CREDIT' ? 'badge-credit' : 'badge-topay')}`}>
-        <span className="badge-dot"></span>
-        <span>{mode} • {status}</span>
-      </span>
-    );
-  };
+  const getPaymentBadge = (order) => <PaymentBadge order={order} />;
 
   const calculatedTotal = (parseFloat(orderForm.freight_amount) || 0) + (parseFloat(orderForm.other_charges) || 0);
 
   return (
     <div>
+      <div className="no-print" style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 'var(--radius-md)', padding: '10px 14px', marginBottom: 12, fontSize: '0.85rem', color: '#065f46' }}>
+        Delivered parcels are listed only on the <strong>Delivered Orders</strong> page in the sidebar. This list shows active bookings and in-transit consignments.
+      </div>
       <div className="table-card">
         {/* Controls Header */}
         <div className="table-header no-print">
@@ -1399,25 +1437,20 @@ const OrdersView = ({ defaultOpenNew = false }) => {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="ALL">All Delivery Statuses</option>
+              <option value="ALL">Active (hide delivered)</option>
               <option value="BOOKED">Booked</option>
               <option value="IN_TRANSIT">In Transit</option>
               <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
-              <option value="DELIVERED">Delivered</option>
               <option value="UNDELIVERED">Undelivered</option>
               <option value="CANCELLED">Cancelled</option>
             </select>
 
-            <select
-              className="form-control"
-              style={{ width: 'auto', flex: 1, minWidth: '130px' }}
+            <PaymentTypeSelect
+              includeAll
               value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value)}
-            >
-              <option value="ALL">All Payments</option>
-              <option value="PAID">PAID</option>
-              <option value="UNPAID">UNPAID (To-Pay / Pending)</option>
-            </select>
+              onChange={setPaymentFilter}
+              style={{ width: 'auto', flex: 1, minWidth: '150px' }}
+            />
 
             {hasPermission('orders', 'add') && (
               <button className="btn btn-accent" onClick={handleOpenNewOrder} style={{ whiteSpace: 'nowrap' }}>
@@ -1440,20 +1473,21 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                 <th>Delivery Status</th>
                 <th>Freight & Payment</th>
                 <th>Vehicle & Driver</th>
+                <th style={{ minWidth: '150px' }}>Trip Sheet</th>
                 <th className="no-print" style={{ textAlign: 'center', minWidth: '170px' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                     Loading orders...
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    No orders found. Click "Add Order" above to create an order.
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                    No active orders found. Delivered parcels are listed under Delivered Orders. Click "Add Order" to create one.
                   </td>
                 </tr>
               ) : (
@@ -1589,7 +1623,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                         return null;
                       })()}
                       <div style={{ marginTop: '4px' }}>
-                        {getPaymentBadge(o.payment_mode, o.payment_status)}
+                        {getPaymentBadge(o)}
                       </div>
                     </td>
 
@@ -1629,6 +1663,21 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                       </div>
                     </td>
 
+                    <td>
+                      <select
+                        className="form-control"
+                        value={o.trip_route_type || ''}
+                        disabled={mappingTripId === o.id}
+                        onChange={(e) => handleMapTripSheet(o, e.target.value)}
+                        style={{ fontSize: '0.78rem', minWidth: 140 }}
+                      >
+                        <option value="">-- Not mapped --</option>
+                        {TRIP_ROUTES.map((r) => (
+                          <option key={r.id} value={r.id}>{r.label}</option>
+                        ))}
+                      </select>
+                    </td>
+
                     <td className="no-print">
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '160px' }}>
                         {hasPermission('orders', 'edit') && (
@@ -1639,9 +1688,9 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                               onClick={() => handleOpenPayment(o)}
                               title="Update payment in-place"
                               style={{ 
-                                background: o.payment_status === 'PAID' ? '#ecfdf5' : '#eff6ff',
-                                color: o.payment_status === 'PAID' ? '#047857' : '#1d4ed8',
-                                border: o.payment_status === 'PAID' ? '1px solid #a7f3d0' : '1px solid #bfdbfe',
+                                background: (getPaymentType(o) === 'PAID' || getPaymentType(o) === 'GPAY') ? '#ecfdf5' : '#eff6ff',
+                                color: (getPaymentType(o) === 'PAID' || getPaymentType(o) === 'GPAY') ? '#047857' : '#1d4ed8',
+                                border: (getPaymentType(o) === 'PAID' || getPaymentType(o) === 'GPAY') ? '1px solid #a7f3d0' : '1px solid #bfdbfe',
                                 padding: '5px 10px',
                                 fontSize: '0.785rem',
                                 gap: '4px',
@@ -1649,7 +1698,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                               }}
                             >
                               <CreditCard size={13} />
-                              <span>{o.payment_status === 'PAID' ? 'Paid ✓' : 'Pay ₹'}</span>
+                              <span>{getPaymentType(o) === 'PAID' || getPaymentType(o) === 'GPAY' ? paymentLabel(o) : 'Pay ₹'}</span>
                             </button>
 
                             {/* Status change dropdown */}
@@ -1769,185 +1818,24 @@ const OrdersView = ({ defaultOpenNew = false }) => {
               </div>
 
               <form onSubmit={handleSavePayment}>
-                {/* 3 QUICK PAYMENT OPTIONS: Cash / GPay / Unpaid */}
                 <div style={{ marginBottom: '18px' }}>
                   <label className="form-label" style={{ marginBottom: '8px', fontWeight: 700, fontSize: '0.875rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>Payment Selection *</span>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>Select one option</span>
+                    <span>Payment *</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>Paid, To Pay, Credit, GPay (Online)</span>
                   </label>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-                    {/* CASH */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentForm({
-                          ...paymentForm,
-                          payment_status: 'PAID',
-                          payment_mode: 'PAID',
-                          payment_method: 'CASH',
-                          amount_paid: selectedOrder.total_amount,
-                          remarks: 'Paid in Cash'
-                        });
-                      }}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '12px 8px',
-                        borderRadius: '10px',
-                        border: (paymentForm.payment_status === 'PAID' && paymentForm.payment_method === 'CASH')
-                          ? '2px solid #059669'
-                          : '1.5px solid #cbd5e1',
-                        background: (paymentForm.payment_status === 'PAID' && paymentForm.payment_method === 'CASH')
-                          ? '#ecfdf5'
-                          : '#ffffff',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        boxShadow: (paymentForm.payment_status === 'PAID' && paymentForm.payment_method === 'CASH')
-                          ? '0 4px 12px rgba(5, 150, 105, 0.15)'
-                          : '0 1px 2px rgba(0,0,0,0.04)'
-                      }}
-                    >
-                      <span style={{ fontSize: '1.5rem', marginBottom: '3px' }}>💵</span>
-                      <span style={{ fontWeight: 800, fontSize: '0.95rem', color: (paymentForm.payment_status === 'PAID' && paymentForm.payment_method === 'CASH') ? '#047857' : '#1e293b' }}>
-                        Cash
-                      </span>
-                      <span style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
-                        Paid in Cash
-                      </span>
-                      {(paymentForm.payment_status === 'PAID' && paymentForm.payment_method === 'CASH') && (
-                        <span style={{ marginTop: '5px', fontSize: '0.675rem', background: '#059669', color: '#fff', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
-                          ✓ Selected
-                        </span>
-                      )}
-                    </button>
-
-                    {/* GPAY */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentForm({
-                          ...paymentForm,
-                          payment_status: 'PAID',
-                          payment_mode: 'PAID',
-                          payment_method: 'UPI',
-                          amount_paid: selectedOrder.total_amount,
-                          remarks: 'Paid via GPay (UPI)'
-                        });
-                      }}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '12px 8px',
-                        borderRadius: '10px',
-                        border: (paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'UPI' || paymentForm.payment_method === 'GPAY'))
-                          ? '2px solid #2563eb'
-                          : '1.5px solid #cbd5e1',
-                        background: (paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'UPI' || paymentForm.payment_method === 'GPAY'))
-                          ? '#eff6ff'
-                          : '#ffffff',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        boxShadow: (paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'UPI' || paymentForm.payment_method === 'GPAY'))
-                          ? '0 4px 12px rgba(37, 99, 235, 0.15)'
-                          : '0 1px 2px rgba(0,0,0,0.04)'
-                      }}
-                    >
-                      <span style={{ fontSize: '1.5rem', marginBottom: '3px' }}>📱</span>
-                      <span style={{ fontWeight: 800, fontSize: '0.95rem', color: (paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'UPI' || paymentForm.payment_method === 'GPAY')) ? '#1d4ed8' : '#1e293b' }}>
-                        GPay
-                      </span>
-                      <span style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
-                        GPay / UPI Online
-                      </span>
-                      {(paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'UPI' || paymentForm.payment_method === 'GPAY')) && (
-                        <span style={{ marginTop: '5px', fontSize: '0.675rem', background: '#2563eb', color: '#fff', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
-                          ✓ Selected
-                        </span>
-                      )}
-                    </button>
-
-                    {/* UNPAID */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentForm({
-                          ...paymentForm,
-                          payment_status: 'UNPAID',
-                          payment_mode: 'TO_PAY',
-                          payment_method: 'CASH',
-                          amount_paid: 0,
-                          remarks: 'Unpaid (To-Pay pending)'
-                        });
-                      }}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '12px 8px',
-                        borderRadius: '10px',
-                        border: (paymentForm.payment_status === 'UNPAID')
-                          ? '2px solid #d97706'
-                          : '1.5px solid #cbd5e1',
-                        background: (paymentForm.payment_status === 'UNPAID')
-                          ? '#fffbeb'
-                          : '#ffffff',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        boxShadow: (paymentForm.payment_status === 'UNPAID')
-                          ? '0 4px 12px rgba(217, 119, 6, 0.15)'
-                          : '0 1px 2px rgba(0,0,0,0.04)'
-                      }}
-                    >
-                      <span style={{ fontSize: '1.5rem', marginBottom: '3px' }}>⏳</span>
-                      <span style={{ fontWeight: 800, fontSize: '0.95rem', color: (paymentForm.payment_status === 'UNPAID') ? '#b45309' : '#1e293b' }}>
-                        Unpaid
-                      </span>
-                      <span style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>
-                        To-Pay (Pending)
-                      </span>
-                      {(paymentForm.payment_status === 'UNPAID') && (
-                        <span style={{ marginTop: '5px', fontSize: '0.675rem', background: '#d97706', color: '#fff', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
-                          ✓ Selected
-                        </span>
-                      )}
-                    </button>
-                  </div>
+                  <PaymentTypeCards
+                    value={getPaymentType(paymentForm)}
+                    onChange={(type) => {
+                      const fields = paymentTypeToFields(type);
+                      setPaymentForm({
+                        ...paymentForm,
+                        ...fields,
+                        amount_paid: type === 'PAID' || type === 'GPAY' ? selectedOrder.total_amount : 0,
+                        remarks: paymentLabel(type)
+                      });
+                    }}
+                  />
                 </div>
-
-                {/* Status Indicator Message */}
-                <div style={{
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  fontSize: '0.825rem',
-                  fontWeight: 600,
-                  marginBottom: '16px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background: paymentForm.payment_status === 'UNPAID' ? '#fffbeb' : (paymentForm.payment_method === 'UPI' ? '#eff6ff' : '#ecfdf5'),
-                  color: paymentForm.payment_status === 'UNPAID' ? '#92400e' : (paymentForm.payment_method === 'UPI' ? '#1e40af' : '#065f46'),
-                  border: `1px solid ${paymentForm.payment_status === 'UNPAID' ? '#fde68a' : (paymentForm.payment_method === 'UPI' ? '#bfdbfe' : '#a7f3d0')}`
-                }}>
-                  {paymentForm.payment_status === 'UNPAID' && (
-                    <span>⏳ Consignment will be marked as <strong>UNPAID (To-Pay)</strong>. ₹{selectedOrder.total_amount} to be collected on delivery.</span>
-                  )}
-                  {paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'CASH' || !paymentForm.payment_method) && (
-                    <span>💵 Consignment will be marked as <strong>PAID in Cash</strong>. ₹{paymentForm.amount_paid} settled.</span>
-                  )}
-                  {paymentForm.payment_status === 'PAID' && (paymentForm.payment_method === 'UPI' || paymentForm.payment_method === 'GPAY') && (
-                    <span>📱 Consignment will be marked as <strong>PAID via GPay / UPI</strong>. ₹{paymentForm.amount_paid} settled.</span>
-                  )}
-                  {paymentForm.payment_status !== 'UNPAID' && paymentForm.payment_method !== 'CASH' && paymentForm.payment_method !== 'UPI' && paymentForm.payment_method !== 'GPAY' && (
-                    <span>💳 Payment: {paymentForm.payment_status} via {paymentForm.payment_method}</span>
-                  )}
-                </div>
-
                 <div className="form-group">
                   <label className="form-label">Amount Collected (₹) *</label>
                   <input
@@ -1969,77 +1857,6 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                     value={paymentForm.remarks}
                     onChange={(e) => setPaymentForm({ ...paymentForm, remarks: e.target.value })}
                   />
-                </div>
-
-                {/* Collapsible Advanced Dropdowns */}
-                <div style={{ marginTop: '12px', marginBottom: '14px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedPayment(!showAdvancedPayment)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#64748b',
-                      fontSize: '0.775rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: 0
-                    }}
-                  >
-                    <span>{showAdvancedPayment ? '▲ Hide Advanced Fields' : '▼ Show Advanced Fields (Mode, Status, Method)'}</span>
-                  </button>
-
-                  {showAdvancedPayment && (
-                    <div style={{ marginTop: '10px', padding: '12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      <div className="form-group" style={{ marginBottom: '10px' }}>
-                        <label className="form-label" style={{ fontSize: '0.775rem' }}>Payment Status</label>
-                        <select
-                          className="form-control"
-                          style={{ height: '32px', fontSize: '0.8rem' }}
-                          value={paymentForm.payment_status}
-                          onChange={(e) => setPaymentForm({ ...paymentForm, payment_status: e.target.value })}
-                        >
-                          <option value="PAID">PAID</option>
-                          <option value="UNPAID">UNPAID (Pending)</option>
-                          <option value="PARTIALLY_PAID">PARTIALLY PAID</option>
-                        </select>
-                      </div>
-
-                      <div className="form-grid-2">
-                        <div className="form-group">
-                          <label className="form-label" style={{ fontSize: '0.775rem' }}>Payment Mode</label>
-                          <select
-                            className="form-control"
-                            style={{ height: '32px', fontSize: '0.8rem' }}
-                            value={paymentForm.payment_mode}
-                            onChange={(e) => setPaymentForm({ ...paymentForm, payment_mode: e.target.value })}
-                          >
-                            <option value="TO_PAY">TO PAY</option>
-                            <option value="PAID">PAID</option>
-                            <option value="CREDIT">CREDIT</option>
-                          </select>
-                        </div>
-
-                        <div className="form-group">
-                          <label className="form-label" style={{ fontSize: '0.775rem' }}>Payment Method</label>
-                          <select
-                            className="form-control"
-                            style={{ height: '32px', fontSize: '0.8rem' }}
-                            value={paymentForm.payment_method}
-                            onChange={(e) => setPaymentForm({ ...paymentForm, payment_method: e.target.value })}
-                          >
-                            <option value="CASH">CASH</option>
-                            <option value="UPI">UPI / GPay / PhonePe</option>
-                            <option value="BANK_TRANSFER">Bank Transfer</option>
-                            <option value="CREDIT">Credit</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 <div className="flex justify-between items-center" style={{ marginTop: '18px' }}>
@@ -2098,98 +1915,14 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                     </div>
 
                     <div style={{ fontSize: '0.775rem', color: '#64748b', marginBottom: '10px' }}>
-                      {statusChangeDialog.order.payment_status === 'PAID'
-                        ? `Consignment was prepaid (${statusChangeDialog.order.payment_method === 'UPI' ? 'GPay' : 'Cash'}). Confirm settlement:`
-                        : `Collect freight upon delivery. Select how customer paid:`}
+                      Select payment: Paid, To Pay, Credit, or GPay (Online).
                     </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                      {/* Cash Button */}
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryPaymentChoice('CASH')}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          padding: '10px 6px',
-                          borderRadius: '8px',
-                          border: deliveryPaymentChoice === 'CASH' ? '2px solid #059669' : '1.5px solid #cbd5e1',
-                          background: deliveryPaymentChoice === 'CASH' ? '#ecfdf5' : '#ffffff',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                          boxShadow: deliveryPaymentChoice === 'CASH' ? '0 2px 8px rgba(5,150,105,0.15)' : 'none'
-                        }}
-                      >
-                        <span style={{ fontSize: '1.3rem' }}>💵</span>
-                        <span style={{ fontWeight: 800, fontSize: '0.85rem', color: deliveryPaymentChoice === 'CASH' ? '#047857' : '#1e293b', marginTop: '2px' }}>
-                          Cash
-                        </span>
-                        <span style={{ fontSize: '0.675rem', color: '#64748b' }}>Paid Cash</span>
-                        {deliveryPaymentChoice === 'CASH' && (
-                          <span style={{ fontSize: '0.65rem', color: '#059669', fontWeight: 700, marginTop: '2px' }}>✓ Selected</span>
-                        )}
-                      </button>
-
-                      {/* GPay Button */}
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryPaymentChoice('GPAY')}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          padding: '10px 6px',
-                          borderRadius: '8px',
-                          border: deliveryPaymentChoice === 'GPAY' ? '2px solid #2563eb' : '1.5px solid #cbd5e1',
-                          background: deliveryPaymentChoice === 'GPAY' ? '#eff6ff' : '#ffffff',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                          boxShadow: deliveryPaymentChoice === 'GPAY' ? '0 2px 8px rgba(37,99,235,0.15)' : 'none'
-                        }}
-                      >
-                        <span style={{ fontSize: '1.3rem' }}>📱</span>
-                        <span style={{ fontWeight: 800, fontSize: '0.85rem', color: deliveryPaymentChoice === 'GPAY' ? '#1d4ed8' : '#1e293b', marginTop: '2px' }}>
-                          GPay
-                        </span>
-                        <span style={{ fontSize: '0.675rem', color: '#64748b' }}>GPay / UPI</span>
-                        {deliveryPaymentChoice === 'GPAY' && (
-                          <span style={{ fontSize: '0.65rem', color: '#2563eb', fontWeight: 700, marginTop: '2px' }}>✓ Selected</span>
-                        )}
-                      </button>
-
-                      {/* Unpaid Button */}
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryPaymentChoice('UNPAID')}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          padding: '10px 6px',
-                          borderRadius: '8px',
-                          border: deliveryPaymentChoice === 'UNPAID' ? '2px solid #d97706' : '1.5px solid #cbd5e1',
-                          background: deliveryPaymentChoice === 'UNPAID' ? '#fffbeb' : '#ffffff',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                          boxShadow: deliveryPaymentChoice === 'UNPAID' ? '0 2px 8px rgba(217,119,6,0.15)' : 'none'
-                        }}
-                      >
-                        <span style={{ fontSize: '1.3rem' }}>⏳</span>
-                        <span style={{ fontWeight: 800, fontSize: '0.85rem', color: deliveryPaymentChoice === 'UNPAID' ? '#b45309' : '#1e293b', marginTop: '2px' }}>
-                          Unpaid
-                        </span>
-                        <span style={{ fontSize: '0.675rem', color: '#64748b' }}>To-Pay (Pending)</span>
-                        {deliveryPaymentChoice === 'UNPAID' && (
-                          <span style={{ fontSize: '0.65rem', color: '#d97706', fontWeight: 700, marginTop: '2px' }}>✓ Selected</span>
-                        )}
-                      </button>
-                    </div>
-
-                    <div style={{ marginTop: '10px', padding: '6px 10px', borderRadius: '6px', fontSize: '0.75rem', textAlign: 'center', fontWeight: 600, background: deliveryPaymentChoice === 'UNPAID' ? '#fef3c7' : (deliveryPaymentChoice === 'GPAY' ? '#dbeafe' : '#d1fae5'), color: deliveryPaymentChoice === 'UNPAID' ? '#92400e' : (deliveryPaymentChoice === 'GPAY' ? '#1e40af' : '#065f46') }}>
-                      {deliveryPaymentChoice === 'CASH' && '💵 Will mark as PAID via Cash.'}
-                      {deliveryPaymentChoice === 'GPAY' && '📱 Will mark as PAID via GPay (UPI).'}
-                      {deliveryPaymentChoice === 'UNPAID' && '⏳ Will remain UNPAID / Pending.'}
+                    <PaymentTypeCards
+                      value={deliveryPaymentChoice}
+                      onChange={setDeliveryPaymentChoice}
+                    />
+                    <div style={{ marginTop: '10px', padding: '6px 10px', borderRadius: '6px', fontSize: '0.75rem', textAlign: 'center', fontWeight: 600, background: '#f1f5f9', color: '#334155' }}>
+                      Will mark as <strong>{paymentLabel(deliveryPaymentChoice)}</strong>.
                     </div>
                   </div>
                 )}
@@ -2329,7 +2062,11 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                     <select
                       className="form-control"
                       value={orderForm.to_station}
-                      onChange={(e) => setOrderForm({ ...orderForm, to_station: e.target.value })}
+                      onChange={(e) => setOrderForm({
+                        ...orderForm,
+                        to_station: e.target.value,
+                        trip_route_type: suggestTripRoute(orderForm.from_station, e.target.value)
+                      })}
                     >
                       {branches.map(b => <option key={b.id} value={b.name}>{b.name} ({b.code})</option>)}
                     </select>
@@ -2555,43 +2292,12 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                   )}
                 </div>
 
-                <div className="form-grid-3">
-                  <div className="form-group">
-                    <label className="form-label">Payment Mode</label>
-                    <select
-                      className="form-control"
-                      value={orderForm.payment_mode}
-                      onChange={(e) => setOrderForm({ ...orderForm, payment_mode: e.target.value })}
-                    >
-                      <option value="TO_PAY">TO PAY (Collect on delivery)</option>
-                      <option value="PAID">PAID (Prepaid)</option>
-                      <option value="CREDIT">CREDIT</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Payment Status</label>
-                    <select
-                      className="form-control"
-                      value={orderForm.payment_status}
-                      onChange={(e) => setOrderForm({ ...orderForm, payment_status: e.target.value })}
-                    >
-                      <option value="UNPAID">UNPAID</option>
-                      <option value="PAID">PAID</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Payment Method</label>
-                    <select
-                      className="form-control"
-                      value={orderForm.payment_method}
-                      onChange={(e) => setOrderForm({ ...orderForm, payment_method: e.target.value })}
-                    >
-                      <option value="CASH">CASH</option>
-                      <option value="UPI">UPI / GPay</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="CREDIT">Credit</option>
-                    </select>
-                  </div>
+                <div className="form-group">
+                  <label className="form-label">Payment</label>
+                  <PaymentTypeSelect
+                    value={getPaymentType(orderForm)}
+                    onChange={(type) => setOrderForm({ ...orderForm, ...paymentTypeToFields(type) })}
+                  />
                 </div>
 
                 <div className="form-grid-3">
@@ -2681,6 +2387,23 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Trip Sheet</label>
+                  <select
+                    className="form-control"
+                    value={orderForm.trip_route_type || ''}
+                    onChange={(e) => setOrderForm({ ...orderForm, trip_route_type: e.target.value })}
+                  >
+                    <option value="">-- Not mapped --</option>
+                    {TRIP_ROUTES.map((r) => (
+                      <option key={r.id} value={r.id}>{r.label}</option>
+                    ))}
+                  </select>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 4, display: 'block' }}>
+                    Suggested from route: {tripRouteLabel(suggestTripRoute(orderForm.from_station, orderForm.to_station))}
+                  </span>
                 </div>
 
                 <div className="form-group">
@@ -3064,44 +2787,12 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                   )}
                 </div>
 
-                <div className="form-grid-3">
-                  <div className="form-group">
-                    <label className="form-label">Payment Mode</label>
-                    <select
-                      className="form-control"
-                      value={editForm.payment_mode}
-                      onChange={(e) => setEditForm({ ...editForm, payment_mode: e.target.value })}
-                    >
-                      <option value="TO_PAY">TO PAY (Collect on delivery)</option>
-                      <option value="PAID">PAID (Prepaid)</option>
-                      <option value="CREDIT">CREDIT</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Payment Status</label>
-                    <select
-                      className="form-control"
-                      value={editForm.payment_status}
-                      onChange={(e) => setEditForm({ ...editForm, payment_status: e.target.value })}
-                    >
-                      <option value="UNPAID">UNPAID</option>
-                      <option value="PAID">PAID</option>
-                      <option value="PARTIALLY_PAID">PARTIALLY PAID</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Payment Method</label>
-                    <select
-                      className="form-control"
-                      value={editForm.payment_method}
-                      onChange={(e) => setEditForm({ ...editForm, payment_method: e.target.value })}
-                    >
-                      <option value="CASH">CASH</option>
-                      <option value="UPI">UPI / GPay</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="CREDIT">Credit</option>
-                    </select>
-                  </div>
+                <div className="form-group">
+                  <label className="form-label">Payment</label>
+                  <PaymentTypeSelect
+                    value={getPaymentType(editForm)}
+                    onChange={(type) => setEditForm({ ...editForm, ...paymentTypeToFields(type) })}
+                  />
                 </div>
 
                 <div className="form-grid-3">
@@ -3207,6 +2898,20 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Trip Sheet</label>
+                  <select
+                    className="form-control"
+                    value={editForm.trip_route_type || ''}
+                    onChange={(e) => setEditForm({ ...editForm, trip_route_type: e.target.value })}
+                  >
+                    <option value="">-- Not mapped --</option>
+                    {TRIP_ROUTES.map((r) => (
+                      <option key={r.id} value={r.id}>{r.label}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="form-group">
@@ -3337,7 +3042,7 @@ const OrdersView = ({ defaultOpenNew = false }) => {
                       ₹{Number(selectedOrder.total_amount).toLocaleString()}
                     </div>
                     <div style={{ fontSize: '0.785rem', color: '#64748b', marginTop: '3px' }}>
-                      {selectedOrder.payment_mode} • <strong style={{ color: selectedOrder.payment_status === 'PAID' ? '#15803d' : '#b45309' }}>{selectedOrder.payment_status}</strong>
+                      <PaymentBadge order={selectedOrder} />
                     </div>
                   </div>
                 </div>

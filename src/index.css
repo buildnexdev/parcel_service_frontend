@@ -827,6 +827,13 @@ table.data-table tr:hover td {
   }
 }
 
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
 /* ==========================================================================
    Print Styles (Clean Orders Table Only, No Filters, No Navigation)
    ========================================================================== */
@@ -966,6 +973,310 @@ table.data-table tr:hover td {
     top: 0 !important;
     width: 100% !important;
     display: block !important;
+  }
+
+  /* Dedicated 2-page trip sheet (landscape) */
+  body.printing-trip-sheet * {
+    visibility: hidden !important;
+  }
+  body.printing-trip-sheet #printableTripSheet,
+  body.printing-trip-sheet #printableTripSheet * {
+    visibility: visible !important;
+  }
+  body.printing-trip-sheet #printableTripSheet .no-print,
+  body.printing-trip-sheet #printableTripSheet input,
+  body.printing-trip-sheet #printableTripSheet button {
+    display: none !important;
+    visibility: hidden !important;
+  }
+  body.printing-trip-sheet .print-only-text {
+    display: inline !important;
+    visibility: visible !important;
+  }
+  body.printing-trip-sheet #printableTripSheet {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    display: block !important;
+    background: #fff !important;
+  }
+  body.printing-trip-sheet .trip-page {
+    page-break-after: always;
+    break-after: page;
+  }
+  body.printing-trip-sheet .trip-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}
+
+@page trip-sheet {
+  size: A4 landscape;
+  margin: 7mm;
+}
+
+body.printing-trip-sheet {
+  background: #fff !important;
+}
+
+body.printing-trip-sheet #printableTripSheet {
+  page: trip-sheet;
+}
+
+.print-only-text {
+  display: none;
+}
+
+/* Screen preview of official trip sheet */
+.trip-sheet-doc {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 16px;
+  overflow-x: auto;
+  color: #0f172a;
+}
+
+.trip-page {
+  border: 2px solid #1e3a8a;
+  padding: 10px 12px 8px;
+  margin-bottom: 22px;
+  background: #fff;
+  min-width: 980px;
+}
+
+.ts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.ts-es-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 160px;
+}
+.ts-es-mark {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: Outfit, sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+}
+.ts-es-word {
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  color: #1e3a8a;
+}
+
+.ts-brand {
+  text-align: center;
+  flex: 1;
+}
+.ts-brand-name {
+  font-family: Outfit, sans-serif;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #1e3a8a;
+  line-height: 1.1;
+}
+.ts-brand-sub {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #334155;
+}
+.ts-brand-place {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1e40af;
+}
+.ts-settle-title {
+  margin-top: 4px;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #0f172a;
+}
+
+.ts-igr-logo {
+  width: 78px;
+  height: 78px;
+  border: 2px solid #1e3a8a;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #1e3a8a;
+  flex-shrink: 0;
+}
+.ts-igr-ring {
+  font-size: 0.42rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.ts-igr-center {
+  font-family: Outfit, sans-serif;
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1;
+  margin: 2px 0;
+}
+.ts-igr-co {
+  font-size: 0.38rem;
+  font-weight: 700;
+}
+
+.ts-meta-wrap {
+  margin-bottom: 6px;
+}
+table.ts-meta,
+table.ts-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+table.ts-meta td {
+  border: 1px solid #1e3a8a;
+  padding: 3px 6px;
+  font-size: 0.7rem;
+  height: 22px;
+}
+.ts-meta-label {
+  font-weight: 800;
+  width: 14%;
+  background: #f8fafc;
+  white-space: nowrap;
+}
+.ts-meta-val {
+  width: 16%;
+}
+.ts-sheet-title {
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  color: #1e3a8a;
+  vertical-align: middle;
+}
+.ts-sheet-type {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #475569;
+  margin-top: 4px;
+}
+
+table.ts-grid th,
+table.ts-grid td {
+  border: 1px solid #1e3a8a;
+  padding: 2px 4px;
+  font-size: 0.68rem;
+  height: 22px;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+table.ts-grid th {
+  background: #eef2ff;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 0.02em;
+  color: #1e3a8a;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+table.ts-grid.ts-small th,
+table.ts-grid.ts-small td {
+  height: 20px;
+  font-size: 0.68rem;
+  white-space: normal;
+}
+.ts-center { text-align: center; }
+.ts-right { text-align: right; }
+.ts-total-row td {
+  background: #f8fafc;
+  font-weight: 800;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.ts-signs {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.ts-signs > div {
+  flex: 1;
+  border-top: 1px solid transparent;
+  padding-top: 2px;
+}
+
+.ts-date-line {
+  text-align: right;
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.ts-settle-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 10px;
+}
+.ts-block-title {
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  margin: 8px 0 4px;
+  color: #1e3a8a;
+}
+.ts-inline-input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-size: 0.68rem;
+  padding: 0;
+  font-family: inherit;
+}
+
+@media print {
+  .trip-sheet-doc {
+    border: none !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+  .trip-page {
+    min-width: 0 !important;
+    border-width: 1.5px !important;
+    margin: 0 !important;
+    box-sizing: border-box;
+  }
+  .print-only-text {
+    display: inline !important;
   }
 }
 

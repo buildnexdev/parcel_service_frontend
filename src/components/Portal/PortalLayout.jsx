@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Package, Truck, Users, UserCheck, FileBarChart,
   User, LogOut, Globe, Plus, AlertTriangle, X, Menu,
-  Wallet, CalendarCheck, ShieldCheck
+  Wallet, CalendarCheck, ShieldCheck, ClipboardList, CheckCircle2
 } from 'lucide-react';
 
 const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenNewOrder }) => {
@@ -14,6 +14,8 @@ const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenN
   const allNavItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, visible: true },
     { id: 'orders', label: 'Orders & Tracking', icon: Package, visible: hasPermission('orders', 'view') },
+    { id: 'delivered', label: 'Delivered Orders', icon: CheckCircle2, visible: hasPermission('orders', 'view') },
+    { id: 'tripsheets', label: 'Trip Sheets', icon: ClipboardList, visible: hasPermission('reports', 'view') || hasPermission('orders', 'view') },
     { id: 'expenses', label: 'Daily Expense', icon: Wallet, visible: hasPermission('expenses', 'view') },
     { id: 'attendance', label: 'Staff Attendance', icon: CalendarCheck, visible: hasPermission('attendance', 'view') },
     { id: 'vehicles', label: 'Vehicles', icon: Truck, visible: hasPermission('vehicles', 'view') },
@@ -29,6 +31,8 @@ const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenN
   const tabTitles = {
     dashboard: 'Dashboard Overview',
     orders: 'Orders & Consignments (LR)',
+    delivered: 'Delivered Orders',
+    tripsheets: 'Trip Sheets — Pondy, Karaikal & Nagai–Thiruvarur',
     expenses: 'Daily Expenses & Accounts',
     attendance: 'Staff Daily Attendance & Register',
     vehicles: 'Vehicles & Fleet Directory',
@@ -196,7 +200,7 @@ const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenN
         </div>
 
         {/* Portal Bottom Credit */}
-        <footer style={{ padding: '14px 20px', textAlign: 'center', fontSize: '0.825rem', color: '#64748b', borderTop: '1px solid #e2e8f0', background: '#ffffff', marginTop: 'auto' }}>
+        <footer className="no-print" style={{ padding: '14px 20px', textAlign: 'center', fontSize: '0.825rem', color: '#64748b', borderTop: '1px solid #e2e8f0', background: '#ffffff', marginTop: 'auto' }}>
           Designed &amp; Developed with <span style={{ color: '#ef4444' }}>❤</span> by{' '}
           <a
             href="https://www.buildnexdev.in/"

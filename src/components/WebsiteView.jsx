@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api/api';
 import { useToast } from '../context/ToastContext';
 import SuccessModal from './Common/SuccessModal';
+import { paymentLabel } from '../utils/payment';
 import { 
   Search, Phone, MapPin, ShieldCheck, Truck, CheckCircle2, 
   Clock, Package, FileText, ArrowRight, ExternalLink, MessageSquare, Menu, X 
@@ -306,7 +307,7 @@ const WebsiteView = ({ onOpenLogin, onGoToPortal, isAuthenticated }) => {
                   <div><strong>Route:</strong> {trackResult.order.from_station} ➔ {trackResult.order.to_station}</div>
                   <div><strong>Pieces:</strong> {trackResult.order.pieces} Pcs ({trackResult.order.weight_kg} Kg)</div>
                   <div><strong>Date:</strong> {new Date(trackResult.order.booking_date).toLocaleDateString()}</div>
-                  <div><strong>Payment:</strong> {trackResult.order.payment_mode} ({trackResult.order.payment_status})</div>
+                  <div><strong>Payment:</strong> {paymentLabel(trackResult.order)}</div>
                 </div>
 
                 <div style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: '8px' }}>Checkpoints Timeline:</div>

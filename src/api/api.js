@@ -1,18 +1,16 @@
 import axios from 'axios';
 
+const LIVE_API_URL = 'https://parcel-api.buildnexdev.in/api';
+
 // Determine API Base URL:
 // 1. If VITE_API_URL is configured (e.g. in Vercel environment variables), use it.
-// 2. In production (Vercel deployment), point to live Render backend: https://igr-parcel-service.onrender.com/api
-// 3. In local development, use /api (proxied by Vite to localhost:5000)
+// 2. Otherwise use the live BuildNexDev API.
 const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_URL) {
     const customUrl = import.meta.env.VITE_API_URL.replace(/\/+$/, '');
     return customUrl.endsWith('/api') ? customUrl : `${customUrl}/api`;
   }
-  if (import.meta.env.PROD) {
-    return 'https://igr-parcel-service.onrender.com/api';
-  }
-  return '/api';
+  return LIVE_API_URL;
 };
 
 const apiClient = axios.create({
@@ -100,7 +98,15 @@ export const api = {
 
   // Reports
   getDailyReport: (params = {}) => apiClient.get('/reports/daily', { params }),
+  getTripSheet: (params = {}) => apiClient.get('/reports/trip-sheet', { params }),
   getDashboardSummary: () => apiClient.get('/reports/summary'),
+
+  getTripSheets: (params = {}) => apiClient.get('/trip-sheets', { params }),
+  getTripSheetByRoute: (params = {}) => apiClient.get('/trip-sheets/by-route', { params }),
+  createTripSheet: (data) => apiClient.post('/trip-sheets', data),
+  updateTripSheet: (id, data) => apiClient.put(`/trip-sheets/${id}`, data),
+  assignOrderTripSheet: (data) => apiClient.post('/trip-sheets/assign-order', data),
+  removeTripSheetOrder: (sheetId, orderId) => apiClient.delete(`/trip-sheets/${sheetId}/orders/${orderId}`),
 
   // Daily Expenses
   getExpenses: (params = {}) => apiClient.get('/expenses', { params }),
