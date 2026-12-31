@@ -3,7 +3,7 @@ import { api } from '../../api/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
-  ClipboardList, Printer, RefreshCw, MapPin, ShieldAlert, Fuel, Wallet, Save, Plus
+  ClipboardList, Printer, RefreshCw, MapPin, ShieldAlert, Fuel, Wallet, Save, Plus, AlertTriangle, X
 } from 'lucide-react';
 import { TRIP_ROUTES, getTripRoute } from '../../utils/tripRoutes';
 import { loadTripSheet, createTripSheet, saveTripSheet, removeOrderFromTripSheet } from '../../utils/tripSheetService';
@@ -156,6 +156,8 @@ const TripSheetsView = () => {
   });
   const [denoms, setDenoms] = useState(emptyDenom);
   const [descRows, setDescRows] = useState(Array.from({ length: DESC_ROWS }, () => ({ description: '', amount: '', remarks: '' })));
+  const [orderToRemove, setOrderToRemove] = useState(null);
+  const [removing, setRemoving] = useState(false);
 
   const canView = hasPermission('reports', 'view') || hasPermission('orders', 'view');
   const canPrint = hasPermission('reports', 'edit') || hasPermission('orders', 'edit') || user?.role === 'admin';
@@ -333,11 +335,20 @@ const TripSheetsView = () => {
     }
   };
 
-  const handleRemoveOrder = async (orderId) => {
-    if (!sheetExists || !sheet) return;
-    const next = await removeOrderFromTripSheet(sheet, orderId);
-    const built = buildTotals(next.orders || []);
-    setSheet({ ...next, orders: built.orders, totals: built.totals });
+  const handleRemoveOrder = async () => {
+    if (!sheetExists || !sheet || !orderToRemove?.id) return;
+    setRemoving(true);
+    try {
+      const next = await removeOrderFromTripSheet(sheet, orderToRemove.id);
+      const built = buildTotals(next.orders || []);
+      setSheet({ ...next, orders: built.orders, totals: built.totals });
+      showToast(`Removed LR #${orderToRemove.lr_number || orderToRemove.id} from this trip sheet.`, 'success');
+      setOrderToRemove(null);
+    } catch (err) {
+      showToast(err.message || 'Failed to remove parcel from trip sheet', 'error');
+    } finally {
+      setRemoving(false);
+    }
   };
 
   const orders = sheet?.orders || [];
@@ -710,21 +721,24 @@ const TripSheetsView = () => {
             <thead>
               <tr>
                 <th style={{ width: '4%' }}>SL.NO</th>
-                <th style={{ width: '7%' }}>DATE</th>
-                <th style={{ width: '10%' }}>LR NO.</th>
-                <th style={{ width: '5%' }}>PCS</th>
-                <th style={{ width: '6%' }}>FROM</th>
-                <th style={{ width: '6%' }}>TO</th>
-                <th style={{ width: '11%' }}>SENDER</th>
-                <th style={{ width: '11%' }}>RECEIVER</th>
-                <th style={{ width: '8%' }}>FREIGHT CHARGES</th>
+                <th style={{ width: '6%' }}>DATE</th>
+                <th style={{ width: '9%' }}>LR NO.</th>
+                <th style={{ width: '4%' }}>PCS</th>
+                <th style={{ width: '5%' }}>FROM</th>
+                <th style={{ width: '5%' }}>TO</th>
+                <th style={{ width: '9%' }}>SENDER</th>
+                <th style={{ width: '9%' }}>RECEIVER</th>
+                <th style={{ width: '7%' }}>FREIGHT CHARGES</th>
                 <th style={{ width: '5%' }}>PAID</th>
                 <th style={{ width: '5%' }}>CREDIT</th>
                 <th style={{ width: '5%' }}>GPAY</th>
                 <th style={{ width: '5%' }}>ON DLY</th>
                 <th style={{ width: '5%' }}>UD</th>
                 <th style={{ width: '4%' }}>SIGN</th>
-                <th>REMARKS</th>
+                <th className="ts-remarks" style={{ width: '13%' }}>REMARKS</th>
+                {sheetExists && (
+                  <th className="no-print ts-action">ACTION</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -745,13 +759,23 @@ const TripSheetsView = () => {
                   <td className="ts-right">{paymentMark(o, 'ondly')}</td>
                   <td className="ts-right">{paymentMark(o, 'ud')}</td>
                   <td></td>
-                  <td>
+                  <td className="ts-remarks">
                     {o?.source === 'carryover' ? 'Undelivered / next day' : (isUdOrder(o) ? 'UD' : '')}
                     {o?.remarks ? `${o.source === 'carryover' || isUdOrder(o) ? ' — ' : ''}${o.remarks}` : ''}
-                    {o && sheetExists && (
-                      <button type="button" className="no-print btn btn-outline btn-xs" style={{ marginLeft: 6 }} onClick={() => handleRemoveOrder(o.id)}>Remove</button>
-                    )}
                   </td>
+                  {sheetExists && (
+                    <td className="no-print ts-action ts-center">
+                      {o && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-xs"
+                          onClick={() => setOrderToRemove(o)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               <tr className="ts-total-row">
@@ -765,6 +789,7 @@ const TripSheetsView = () => {
                 <td className="ts-right"><strong>{money(totals.ondly)}</strong></td>
                 <td className="ts-right"><strong>{money(totals.undelivered)}</strong></td>
                 <td colSpan={2}></td>
+                {sheetExists && <td className="no-print"></td>}
               </tr>
             </tbody>
           </table>
@@ -965,6 +990,53 @@ const TripSheetsView = () => {
           </div>
         </section>
       </div>
+
+      {orderToRemove && (
+        <div className="modal-overlay no-print" onClick={() => !removing && setOrderToRemove(null)}>
+          <div className="modal-box" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ background: '#991b1b' }}>
+              <div className="flex items-center gap-2">
+                <AlertTriangle size={20} />
+                <h3>Remove from trip sheet</h3>
+              </div>
+              <button type="button" className="modal-close" onClick={() => !removing && setOrderToRemove(null)}>
+                <X size={22} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ fontSize: '0.95rem', color: 'var(--text-main)', marginBottom: 12 }}>
+                Remove LR <strong>#{orderToRemove.lr_number || orderToRemove.id}</strong>
+                {orderToRemove.sender_name ? <> from <strong>{orderToRemove.sender_name}</strong></> : null}
+                {orderToRemove.receiver_name ? <> to <strong>{orderToRemove.receiver_name}</strong></> : null}
+                {' '}from this trip sheet?
+              </p>
+              <p style={{ fontSize: '0.825rem', color: 'var(--text-muted)', marginBottom: 20 }}>
+                The parcel will stay in orders. It will not print on this run sheet until you add it again.
+              </p>
+              <div className="flex justify-between items-center" style={{ gap: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={() => setOrderToRemove(null)}
+                  disabled={removing}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={handleRemoveOrder}
+                  disabled={removing}
+                >
+                  {removing ? 'Removing...' : 'Yes, remove'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

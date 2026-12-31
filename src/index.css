@@ -1043,7 +1043,7 @@ body.printing-trip-sheet #printableTripSheet {
   padding: 10px 12px 8px;
   margin-bottom: 22px;
   background: #fff;
-  min-width: 980px;
+  min-width: 1240px;
 }
 
 .ts-header {
@@ -1183,6 +1183,9 @@ table.ts-meta td {
   margin-top: 4px;
 }
 
+.trip-page-run table.ts-grid {
+  min-width: 1180px;
+}
 table.ts-grid th,
 table.ts-grid td {
   border: 1px solid #1e3a8a;
@@ -1192,6 +1195,20 @@ table.ts-grid td {
   vertical-align: middle;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+table.ts-grid th.ts-remarks,
+table.ts-grid td.ts-remarks {
+  width: 13%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+  word-break: break-word;
+}
+table.ts-grid th.ts-action,
+table.ts-grid td.ts-action {
+  width: 70px;
   white-space: nowrap;
 }
 table.ts-grid th {
@@ -1274,6 +1291,10 @@ table.ts-grid.ts-small td {
     border-width: 1.5px !important;
     margin: 0 !important;
     box-sizing: border-box;
+  }
+  table.ts-grid,
+  .trip-page-run table.ts-grid {
+    min-width: 0 !important;
   }
   .print-only-text {
     display: inline !important;
