@@ -26,9 +26,12 @@ const WebsiteView = ({ onOpenLogin, onGoToPortal, isAuthenticated }) => {
   });
   const [inquirySubmitting, setInquirySubmitting] = useState(false);
   const [inquirySuccessModal, setInquirySuccessModal] = useState(null);
+  const [homeCoupon, setHomeCoupon] = useState(null);
+  const [couponOpen, setCouponOpen] = useState(false);
 
   useEffect(() => {
     loadBranches();
+    loadHomeCoupon();
   }, []);
 
   const loadBranches = async () => {
@@ -41,6 +44,34 @@ const WebsiteView = ({ onOpenLogin, onGoToPortal, isAuthenticated }) => {
       console.error('Failed to load branches:', err);
     }
   };
+
+  const loadHomeCoupon = async () => {
+    try {
+      const res = await api.getPublicHomepageCoupon();
+      const coupon = res?.coupon;
+      if (coupon?.is_active && coupon.image_url) {
+        setHomeCoupon(coupon);
+        if (!sessionStorage.getItem('es_coupon_closed')) setCouponOpen(true);
+      }
+    } catch (err) {
+      console.warn('Homepage coupon not available:', err.message);
+    }
+  };
+
+  const closeCoupon = () => {
+    setCouponOpen(false);
+    sessionStorage.setItem('es_coupon_closed', '1');
+  };
+
+  const couponInner = homeCoupon && (
+    homeCoupon.link_url ? (
+      <a href={homeCoupon.link_url} onClick={closeCoupon}>
+        <img src={homeCoupon.image_url} alt={homeCoupon.title || 'Offer'} style={{ width: '100%', display: 'block', borderRadius: 12 }} />
+      </a>
+    ) : (
+      <img src={homeCoupon.image_url} alt={homeCoupon.title || 'Offer'} style={{ width: '100%', display: 'block', borderRadius: 12 }} />
+    )
+  );
 
   const handleTrackSubmit = async (e) => {
     e.preventDefault();
@@ -326,6 +357,39 @@ const WebsiteView = ({ onOpenLogin, onGoToPortal, isAuthenticated }) => {
           </div>
         </div>
       </section>
+
+      {homeCoupon && (
+        <section id="offer" style={{ padding: '28px 0 8px', background: '#fff7ed' }}>
+          <div className="container" style={{ maxWidth: 920 }}>
+            {homeCoupon.title && (
+              <div style={{ textAlign: 'center', fontWeight: 800, color: '#9a3412', marginBottom: 12, fontSize: '1.05rem' }}>
+                {homeCoupon.title}
+              </div>
+            )}
+            {couponInner}
+          </div>
+        </section>
+      )}
+
+      {couponOpen && homeCoupon && (
+        <div
+          onClick={closeCoupon}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ position: 'relative', width: 'min(92vw, 560px)' }}>
+            <button
+              type="button"
+              onClick={closeCoupon}
+              className="btn btn-primary"
+              style={{ position: 'absolute', top: -12, right: -12, width: 36, height: 36, borderRadius: '50%', padding: 0 }}
+              aria-label="Close offer"
+            >
+              <X size={18} />
+            </button>
+            {couponInner}
+          </div>
+        </div>
+      )}
 
       {/* 12 Branches Network */}
       <section id="branches" style={{ padding: '80px 0', background: '#ffffff' }}>

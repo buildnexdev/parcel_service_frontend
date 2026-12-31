@@ -8,7 +8,7 @@ import PaymentTypeSelect from '../Common/PaymentTypeSelect';
 import PaymentTypeCards from '../Common/PaymentTypeCards';
 import { getPaymentType, paymentTypeToFields, paymentLabel } from '../../utils/payment';
 import { TRIP_ROUTES, suggestTripRoute, tripRouteLabel } from '../../utils/tripRoutes';
-import { assignOrderToTripSheet, hydrateOrdersWithSheets } from '../../utils/tripSheetService';
+import { assignOrderToTripSheet, hydrateOrdersWithSheets, carryUndeliveredToNextDay } from '../../utils/tripSheetService';
 import { 
   Package, Search, Plus, CreditCard, Eye, Printer, 
   CheckCircle2, Clock, Truck, X, PlusCircle, AlertCircle, Phone, Edit, Trash2,
@@ -901,6 +901,13 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       }
 
       const res = await api.updateDeliveryStatus(order.id, payload);
+      if (newStatus === 'UNDELIVERED') {
+        try {
+          await carryUndeliveredToNextDay({ ...order, delivery_status: 'UNDELIVERED' });
+        } catch (carryErr) {
+          console.warn('Carry undelivered to next trip sheet:', carryErr);
+        }
+      }
       if (newStatus === 'DELIVERED') {
         try {
           const payFields = paymentTypeToFields(deliveryPaymentChoice);
@@ -1163,6 +1170,13 @@ const OrdersView = ({ defaultOpenNew = false }) => {
       });
       if (editForm.trip_route_type) {
         await assignOrderToTripSheet({ ...editForm, id: editingOrderId }, editForm.trip_route_type, editForm.booking_date);
+      }
+      if (editForm.delivery_status === 'UNDELIVERED') {
+        try {
+          await carryUndeliveredToNextDay({ ...editForm, id: editingOrderId, delivery_status: 'UNDELIVERED' });
+        } catch (carryErr) {
+          console.warn('Carry undelivered to next trip sheet:', carryErr);
+        }
       }
       showToast(res.message || 'Order updated successfully!', 'success');
       setIsEditOrderOpen(false);

@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Package, Truck, Users, UserCheck, FileBarChart,
   User, LogOut, Globe, Plus, AlertTriangle, X, Menu,
-  Wallet, CalendarCheck, ShieldCheck, ClipboardList, CheckCircle2
+  Wallet, CalendarCheck, ShieldCheck, ClipboardList, CheckCircle2, Image as ImageIcon
 } from 'lucide-react';
 
 const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenNewOrder }) => {
@@ -23,6 +23,7 @@ const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenN
     { id: 'reports', label: 'Daily Reports', icon: FileBarChart, visible: hasPermission('reports', 'view') },
     { id: 'staff', label: 'Staff & Team', icon: UserCheck, visible: user?.role === 'admin' && hasPermission('staff', 'view') },
     { id: 'permissions', label: 'Permission Access', icon: ShieldCheck, visible: user?.role === 'admin' },
+    { id: 'coupon', label: 'Home Coupon', icon: ImageIcon, visible: user?.role === 'admin' },
     { id: 'profile', label: 'Profile & Password', icon: User, visible: true }
   ];
 
@@ -40,6 +41,7 @@ const PortalLayout = ({ activeTab, onTabChange, onOpenWebsite, children, onOpenN
     reports: 'Daily & Financial Reports',
     staff: 'Staff & Team Directory',
     permissions: 'Permission Access & Role Management',
+    coupon: 'Homepage Coupon / Offer Image',
     profile: 'Staff Profile & Security'
   };
 

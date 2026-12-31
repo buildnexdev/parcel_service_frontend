@@ -27,6 +27,9 @@ apiClient.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+    }
     return config;
   },
   (error) => Promise.reject(error)
@@ -63,6 +66,10 @@ export const api = {
   getBranches: () => apiClient.get('/public/branches'),
   getCompanyInfo: () => apiClient.get('/public/company'),
   submitInquiry: (data) => apiClient.post('/public/inquiry', data),
+  getPublicHomepageCoupon: () => apiClient.get('/public/homepage-coupon'),
+  getHomepageCoupon: () => apiClient.get('/homepage-coupon'),
+  saveHomepageCoupon: (formData) => apiClient.post('/homepage-coupon', formData),
+  removeHomepageCoupon: () => apiClient.delete('/homepage-coupon'),
 
   // Staff & Team
   getStaff: (params = {}) => apiClient.get('/staff', { params }),

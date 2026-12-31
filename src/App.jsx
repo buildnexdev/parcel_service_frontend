@@ -15,6 +15,7 @@ import ProfileView from './components/Portal/ProfileView';
 import DailyExpensesView from './components/Portal/DailyExpensesView';
 import AttendanceView from './components/Portal/AttendanceView';
 import PermissionsView from './components/Portal/PermissionsView';
+import HomepageCouponView from './components/Portal/HomepageCouponView';
 import { ToastProvider, useToast } from './context/ToastContext';
 
 const VALID_PORTAL_TABS = [
@@ -29,6 +30,7 @@ const VALID_PORTAL_TABS = [
   'reports',
   'staff',
   'permissions',
+  'coupon',
   'profile'
 ];
 
@@ -65,8 +67,8 @@ function AppContent() {
   const setPortalTab = (tab) => {
     if (VALID_PORTAL_TABS.includes(tab)) {
       // Permission protection on tab switch
-      if (tab === 'permissions' && user?.role !== 'admin') {
-        showToast('Access restricted: Administrator privilege required for permissions.', 'error');
+      if ((tab === 'permissions' || tab === 'coupon') && user?.role !== 'admin') {
+        showToast('Access restricted: Administrator privilege required.', 'error');
         return;
       }
       if (tab === 'delivered' && !hasPermission('orders', 'view')) {
@@ -244,6 +246,10 @@ function AppContent() {
 
           {portalTab === 'permissions' && (
             <PermissionsView />
+          )}
+
+          {portalTab === 'coupon' && (
+            <HomepageCouponView />
           )}
 
           {portalTab === 'profile' && (

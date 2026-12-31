@@ -72,7 +72,10 @@ const padRows = (items, count) => {
   return rows.slice(0, count);
 };
 
+const isUdOrder = (order) => String(order?.delivery_status || '').toUpperCase() === 'UNDELIVERED';
+
 const classifyPaymentBucket = (order) => {
+  if (isUdOrder(order)) return 'ud';
   const method = String(order.payment_method || '').toUpperCase();
   const mode = String(order.payment_mode || '').toUpperCase();
   const status = String(order.payment_status || '').toUpperCase();
@@ -96,14 +99,14 @@ const buildTotals = (ordersInput) => {
   const classified = orders.map((o) => {
     const amt = parseFloat(o.total_amount) || 0;
     const pcs = parseInt(o.pieces, 10) || 0;
-    const bucket = o.payment_bucket || classifyPaymentBucket(o);
+    const bucket = classifyPaymentBucket(o);
     totalPieces += pcs;
     totalFreight += amt;
-    if (bucket === 'paid') paid += amt;
+    if (bucket === 'ud') undelivered += amt;
+    else if (bucket === 'paid') paid += amt;
     else if (bucket === 'credit') credit += amt;
     else if (bucket === 'gpay') gpay += amt;
     else ondly += amt;
-    if (o.delivery_status === 'UNDELIVERED') undelivered += amt;
     return { ...o, payment_bucket: bucket };
   });
 
@@ -184,7 +187,11 @@ const TripSheetsView = () => {
       setOpeningKm(nextSheet.opening_km != null && nextSheet.opening_km !== '' ? String(nextSheet.opening_km) : '');
       setClosingKm(nextSheet.closing_km != null && nextSheet.closing_km !== '' ? String(nextSheet.closing_km) : '');
       if (nextSheet.settlement && Object.keys(nextSheet.settlement).length) {
-        setSettlement((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(nextSheet.settlement).map(([k, v]) => [k, v == null ? '' : String(v)])) }));
+        setSettlement((prev) => {
+          const mapped = { ...prev, ...Object.fromEntries(Object.entries(nextSheet.settlement).map(([k, v]) => [k, v == null ? '' : String(v)])) };
+          if (totals?.undelivered && !mapped.undelivered) mapped.undelivered = String(totals.undelivered);
+          return mapped;
+        });
       } else if (totals) {
         setSettlement((prev) => ({
           ...prev,
@@ -222,6 +229,9 @@ const TripSheetsView = () => {
       const res = await loadTripSheet(date, tripType);
       setSheetExists(!!res.exists);
       setSuggestedOrders(res.suggested_orders || []);
+      if (res.addedCarryover) {
+        showToast(`${res.addedCarryover} undelivered (UD) parcel(s) added from the previous trip sheet.`, 'success');
+      }
       if (res.exists && res.sheet) {
         const built = buildTotals(res.sheet.orders || []);
         setSheet({ ...res.sheet, orders: built.orders, totals: res.sheet.totals || built.totals });
@@ -383,7 +393,8 @@ const TripSheetsView = () => {
 
   const paymentMark = (order, bucket) => {
     if (!order) return '';
-    return order.payment_bucket === bucket ? money(order.total_amount) : '';
+    const current = isUdOrder(order) ? 'ud' : (order.payment_bucket || classifyPaymentBucket(order));
+    return current === bucket ? money(order.total_amount) : '';
   };
 
   const otherBookingRows = useMemo(() => padRows(overflowOrders, OTHER_BOOKING_ROWS), [overflowOrders]);
@@ -560,6 +571,12 @@ const TripSheetsView = () => {
               <div className="stat-val" style={{ fontSize: '1.35rem', color: '#7c3aed' }}>₹{Number(totals.gpay || 0).toLocaleString()}</div>
             </div>
           </div>
+          <div className="stat-card" style={{ padding: 16 }}>
+            <div className="stat-card-info">
+              <h4>UD (Undelivered)</h4>
+              <div className="stat-val" style={{ fontSize: '1.35rem', color: '#b91c1c' }}>₹{Number(totals.undelivered || 0).toLocaleString()}</div>
+            </div>
+          </div>
         </div>
 
         <div style={{ background: '#fff', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 18, marginBottom: 18 }}>
@@ -575,7 +592,7 @@ const TripSheetsView = () => {
               ['paid', 'Paid'],
               ['credit', 'Credit Bill Amount'],
               ['gpay', 'G-Pay Amount'],
-              ['undelivered', 'Un Delivery Amount'],
+              ['undelivered', 'UD (Undelivered)'],
               ['ondly', 'On Delivery'],
               ['others', 'Others']
             ].map(([key, label]) => (
@@ -672,8 +689,8 @@ const TripSheetsView = () => {
                 <tr>
                   <td className="ts-meta-label">TOTAL PCS</td>
                   <td className="ts-meta-val">{totals.totalPieces || ''}</td>
-                  <td className="ts-meta-label">TOTAL TO PAY DLY CASH</td>
-                  <td className="ts-meta-val ts-right">{money(totals.ondly)}</td>
+                  <td className="ts-meta-label">UD</td>
+                  <td className="ts-meta-val ts-right">{money(totals.undelivered)}</td>
                   <td className="ts-meta-label">CLOSING KM</td>
                   <td className="ts-meta-val" colSpan={2}>{closingKm}</td>
                 </tr>
@@ -701,11 +718,12 @@ const TripSheetsView = () => {
                 <th style={{ width: '11%' }}>SENDER</th>
                 <th style={{ width: '11%' }}>RECEIVER</th>
                 <th style={{ width: '8%' }}>FREIGHT CHARGES</th>
-                <th style={{ width: '6%' }}>PAID</th>
-                <th style={{ width: '6%' }}>CREDIT</th>
-                <th style={{ width: '6%' }}>GPAY</th>
-                <th style={{ width: '6%' }}>ON DLY</th>
-                <th style={{ width: '5%' }}>SIGN</th>
+                <th style={{ width: '5%' }}>PAID</th>
+                <th style={{ width: '5%' }}>CREDIT</th>
+                <th style={{ width: '5%' }}>GPAY</th>
+                <th style={{ width: '5%' }}>ON DLY</th>
+                <th style={{ width: '5%' }}>UD</th>
+                <th style={{ width: '4%' }}>SIGN</th>
                 <th>REMARKS</th>
               </tr>
             </thead>
@@ -725,10 +743,11 @@ const TripSheetsView = () => {
                   <td className="ts-right">{paymentMark(o, 'credit')}</td>
                   <td className="ts-right">{paymentMark(o, 'gpay')}</td>
                   <td className="ts-right">{paymentMark(o, 'ondly')}</td>
+                  <td className="ts-right">{paymentMark(o, 'ud')}</td>
                   <td></td>
                   <td>
-                    {o?.source === 'carryover' ? 'Undelivered / next day' : ''}
-                    {o?.remarks ? `${o.source === 'carryover' ? ' — ' : ''}${o.remarks}` : ''}
+                    {o?.source === 'carryover' ? 'Undelivered / next day' : (isUdOrder(o) ? 'UD' : '')}
+                    {o?.remarks ? `${o.source === 'carryover' || isUdOrder(o) ? ' — ' : ''}${o.remarks}` : ''}
                     {o && sheetExists && (
                       <button type="button" className="no-print btn btn-outline btn-xs" style={{ marginLeft: 6 }} onClick={() => handleRemoveOrder(o.id)}>Remove</button>
                     )}
@@ -744,6 +763,7 @@ const TripSheetsView = () => {
                 <td className="ts-right"><strong>{money(totals.credit)}</strong></td>
                 <td className="ts-right"><strong>{money(totals.gpay)}</strong></td>
                 <td className="ts-right"><strong>{money(totals.ondly)}</strong></td>
+                <td className="ts-right"><strong>{money(totals.undelivered)}</strong></td>
                 <td colSpan={2}></td>
               </tr>
             </tbody>
@@ -838,7 +858,7 @@ const TripSheetsView = () => {
                           : ''}
                       </td>
                       <td className="ts-right">{o ? money(o.total_amount) : ''}</td>
-                      <td>{o?.remarks || ''}</td>
+                      <td>{o ? ((o.source === 'carryover' ? 'Undelivered / next day' : (isUdOrder(o) ? 'UD' : '')) || o.remarks || '') : ''}</td>
                     </tr>
                   ))}
                   <tr className="ts-total-row">
@@ -868,7 +888,7 @@ const TripSheetsView = () => {
                     [4, 'PAID', settlement.paid],
                     [5, 'CREDIT BILL AMOUNT', settlement.credit],
                     [6, 'G-PAY AMOUNT', settlement.gpay],
-                    [7, 'UN DELIVERY AMOUNT', settlement.undelivered],
+                    [7, 'UD (UNDELIVERED)', settlement.undelivered],
                     [8, 'ON DELIVERY', settlement.ondly],
                     [9, 'OTHERS', settlement.others]
                   ].map(([n, label, amt]) => (

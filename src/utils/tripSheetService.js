@@ -6,9 +6,11 @@ import {
   getLocalAssignmentMap,
   listLocalSheetsForDate,
   buildSuggestedOrders,
-  localPrevSheet
+  localPrevSheet,
+  mergeCarryoverIntoSheet,
+  appendCarryoverToLocalSheet
 } from './tripSheetStore';
-import { tripRouteLabel } from './tripRoutes';
+import { tripRouteLabel, shiftDate, suggestTripRoute, isUndelivered } from './tripRoutes';
 
 const safe = async (fn) => {
   try {
@@ -18,17 +20,44 @@ const safe = async (fn) => {
   }
 };
 
+const uniqueById = (list) => {
+  const seen = new Set();
+  const out = [];
+  (list || []).forEach((o) => {
+    if (!o?.id || seen.has(o.id)) return;
+    seen.add(o.id);
+    out.push(o);
+  });
+  return out;
+};
+
 const fetchOrderPool = async (date) => {
   const [report, undelivered, active] = await Promise.all([
     safe(() => api.getDailyReport({ date })),
     safe(() => api.getOrders({ delivery_status: 'UNDELIVERED', limit: 200 })),
     safe(() => api.getOrders({ exclude_delivered: 'true', limit: 200 }))
   ]);
+  const todayOrders = report?.orders || active?.orders || [];
+  const undeliveredOrders = uniqueById([
+    ...(undelivered?.orders || []),
+    ...(active?.orders || []).filter(isUndelivered),
+    ...(todayOrders || []).filter(isUndelivered)
+  ]);
   return {
-    todayOrders: report?.orders || active?.orders || [],
-    undeliveredOrders: undelivered?.orders || [],
-    allOrders: [...(active?.orders || []), ...(report?.orders || []), ...(undelivered?.orders || [])]
+    todayOrders,
+    undeliveredOrders,
+    allOrders: uniqueById([...(active?.orders || []), ...(todayOrders || []), ...undeliveredOrders])
   };
+};
+
+const persistMergedSheet = async (sheet) => {
+  saveLocalSheet(sheet);
+  if (sheet?.id && !String(sheet.id).startsWith('local-')) {
+    await safe(() => api.updateTripSheet(sheet.id, {
+      order_ids: (sheet.orders || []).map((o) => o.id)
+    }));
+  }
+  return sheet;
 };
 
 const refreshStatuses = (sheetOrders, pool) => {
@@ -43,37 +72,45 @@ const refreshStatuses = (sheetOrders, pool) => {
 export const loadTripSheet = async (date, route) => {
   const apiRes = await safe(() => api.getTripSheetByRoute({ date, route }));
   const pool = await fetchOrderPool(date);
+  const prev = localPrevSheet(date, route);
+  const localSuggested = buildSuggestedOrders(pool.todayOrders, prev, pool.undeliveredOrders, route, date);
 
   if (apiRes?.success && apiRes.exists && apiRes.sheet) {
-    const sheet = {
+    let sheet = {
       ...apiRes.sheet,
       orders: refreshStatuses(apiRes.sheet.orders, pool.allOrders)
     };
-    saveLocalSheet(sheet);
+    const merged = mergeCarryoverIntoSheet(sheet, [...(apiRes.suggested_orders || []), ...localSuggested]);
+    sheet = merged.sheet;
+    if (merged.extra.length) await persistMergedSheet(sheet);
+    else saveLocalSheet(sheet);
     return {
       exists: true,
       sheet,
-      suggested_orders: apiRes.suggested_orders || [],
+      suggested_orders: (apiRes.suggested_orders || []).filter((o) => !(sheet.orders || []).some((x) => x.id === o.id)),
+      addedCarryover: merged.extra.length,
       source: 'api'
     };
   }
 
   if (apiRes?.success && !apiRes.exists) {
-    const prev = localPrevSheet(date, route);
     const suggested = (apiRes.suggested_orders && apiRes.suggested_orders.length)
       ? apiRes.suggested_orders
-      : buildSuggestedOrders(pool.todayOrders, prev, pool.undeliveredOrders, route, date);
+      : localSuggested;
     return { exists: false, sheet: null, suggested_orders: suggested, source: 'api-empty' };
   }
 
   const local = getLocalSheet(date, route);
-  const prev = localPrevSheet(date, route);
   if (local) {
+    let sheet = { ...local, orders: refreshStatuses(local.orders, pool.allOrders) };
+    const merged = mergeCarryoverIntoSheet(sheet, localSuggested);
+    sheet = merged.sheet;
+    if (merged.extra.length) saveLocalSheet(sheet);
     return {
       exists: true,
-      sheet: { ...local, orders: refreshStatuses(local.orders, pool.allOrders) },
-      suggested_orders: buildSuggestedOrders(pool.todayOrders, prev, pool.undeliveredOrders, route, date)
-        .filter((o) => !(local.orders || []).some((x) => x.id === o.id)),
+      sheet,
+      suggested_orders: localSuggested.filter((o) => !(sheet.orders || []).some((x) => x.id === o.id)),
+      addedCarryover: merged.extra.length,
       source: 'local'
     };
   }
@@ -81,9 +118,29 @@ export const loadTripSheet = async (date, route) => {
   return {
     exists: false,
     sheet: null,
-    suggested_orders: buildSuggestedOrders(pool.todayOrders, prev, pool.undeliveredOrders, route, date),
+    suggested_orders: localSuggested,
     source: 'local-empty'
   };
+};
+
+export const carryUndeliveredToNextDay = async (order) => {
+  if (!order?.id) return null;
+  const route = order.trip_route_type || suggestTripRoute(order.from_station, order.to_station);
+  const fromDate = String(
+    order.trip_sheet_date || (order.booking_date ? String(order.booking_date).slice(0, 10) : new Date().toISOString().split('T')[0])
+  ).slice(0, 10);
+  const nextDate = shiftDate(fromDate, 1);
+  const marked = { ...order, delivery_status: 'UNDELIVERED', source: 'carryover' };
+
+  const apiRes = await safe(() => api.getTripSheetByRoute({ date: nextDate, route }));
+  if (apiRes?.success && apiRes.exists && apiRes.sheet) {
+    const ids = (apiRes.sheet.orders || []).map((o) => o.id);
+    if (!ids.includes(order.id)) {
+      await safe(() => api.updateTripSheet(apiRes.sheet.id, { order_ids: [...ids, order.id] }));
+    }
+  }
+
+  return appendCarryoverToLocalSheet(marked, nextDate, route);
 };
 
 export const createTripSheet = async (payload, suggestedOrders) => {

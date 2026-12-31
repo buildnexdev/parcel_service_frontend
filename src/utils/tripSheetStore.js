@@ -1,4 +1,4 @@
-import { TRIP_ROUTES, tripRouteLabel, shiftDate, isOpenDelivery, orderMatchesRoute } from './tripRoutes';
+import { TRIP_ROUTES, tripRouteLabel, shiftDate, isOpenDelivery, isUndelivered, orderMatchesRoute } from './tripRoutes';
 
 const KEY = 'es_trip_sheets_v1';
 
@@ -106,13 +106,44 @@ export const buildSuggestedOrders = (todayOrders, prevSheet, undeliveredOrders, 
     out.push({ ...order, source });
   };
 
-  (prevSheet?.orders || []).filter((o) => isOpenDelivery(o.delivery_status)).forEach((o) => push(o, 'carryover'));
   (undeliveredOrders || []).forEach((o) => push(o, 'carryover'));
+  (prevSheet?.orders || []).filter((o) => isUndelivered(o) || isOpenDelivery(o.delivery_status)).forEach((o) => push(o, 'carryover'));
   (todayOrders || []).forEach((o) => {
     const bookedOnDate = !o.booking_date || String(o.booking_date).slice(0, 10) === date;
     if (bookedOnDate) push(o, 'booked');
   });
   return out;
+};
+
+export const mergeCarryoverIntoSheet = (sheet, suggested) => {
+  if (!sheet) return { sheet, extra: [] };
+  const ids = new Set((sheet.orders || []).map((o) => o.id));
+  const extra = (suggested || []).filter((o) => {
+    if (!o?.id || ids.has(o.id)) return false;
+    return o.source === 'carryover' || isUndelivered(o);
+  });
+  if (!extra.length) return { sheet, extra: [] };
+  return {
+    sheet: { ...sheet, orders: [...(sheet.orders || []), ...extra] },
+    extra
+  };
+};
+
+export const appendCarryoverToLocalSheet = (order, date, route) => {
+  if (!order?.id || !date || !route) return null;
+  const all = loadAll();
+  const key = localSheetKey(date, route);
+  const sheet = all[key];
+  if (!sheet) return null;
+  if ((sheet.orders || []).some((o) => o.id === order.id)) return sheet;
+  const next = {
+    ...sheet,
+    orders: [...(sheet.orders || []), { ...order, delivery_status: 'UNDELIVERED', source: 'carryover' }],
+    updated_at: new Date().toISOString()
+  };
+  all[key] = next;
+  persist(all);
+  return next;
 };
 
 export const localPrevSheet = (date, route) => getLocalSheet(shiftDate(date, -1), route);

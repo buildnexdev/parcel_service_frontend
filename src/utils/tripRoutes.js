@@ -72,3 +72,10 @@ export const isOpenDelivery = (status) => {
   const s = String(status || '').toUpperCase();
   return s !== 'DELIVERED' && s !== 'CANCELLED';
 };
+
+export const isUndelivered = (orderOrStatus) => {
+  const s = String(
+    typeof orderOrStatus === 'object' ? (orderOrStatus?.delivery_status || '') : (orderOrStatus || '')
+  ).toUpperCase();
+  return s === 'UNDELIVERED';
+};
